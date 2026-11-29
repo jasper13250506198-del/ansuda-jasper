@@ -7,6 +7,8 @@ const root=path.resolve(__dirname,'..');
 function walk(dir){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>entry.name==='.git'||entry.name==='tests'?[]:entry.isDirectory()?walk(path.join(dir,entry.name)):[path.join(dir,entry.name)])}
 const htmlFiles=walk(root).filter(file=>file.endsWith('.html')&&!path.basename(file).startsWith('google'));
 assert.equal(htmlFiles.length,8,'expected home, five service pages and two new pages');
+const publicSourceFiles=walk(root).filter(file=>/\.(?:html|js|json|xml)$/.test(file));
+const publicSource=publicSourceFiles.map(file=>fs.readFileSync(file,'utf8')).join('\n');
 
 for(const file of htmlFiles){
   const html=fs.readFileSync(file,'utf8');
@@ -50,10 +52,32 @@ const sitemap=fs.readFileSync(path.join(root,'sitemap.xml'),'utf8');
 assert.equal((sitemap.match(/<url>/g)||[]).length,8,'sitemap URL count');
 assert.match(sitemap,/shipping-rates\//);assert.match(sitemap,/shipping-calculator\//);
 const sea=fs.readFileSync(path.join(root,'sea-freight-china-to-singapore/index.html'),'utf8');
-assert.match(sea,/12–15 working days/,'sea freight transit update');
+assert.match(sea,/12–18 days/,'sea freight transit update');
 assert.match(sea,/each piece uses the greater of actual and volumetric weight/,'sea FAQ final small-parcel rule');
 const air=fs.readFileSync(path.join(root,'air-freight-china-to-singapore/index.html'),'utf8');
 assert.match(air,/total actual weight and total volumetric weight are calculated separately/,'air FAQ final rule');
+const home=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const calculatorScript=fs.readFileSync(path.join(root,'assets/shipping-calculator.js'),'utf8');
+assert.doesNotMatch(publicSource,/12[–-]15|working days|12–15 个工作日/i,'no obsolete sea-freight transit wording');
+assert.match(home,/Sea and air transit times are references only and are not guaranteed delivery times\./,'home English transit disclaimer');
+assert.match(home,/海运及空运时效均仅供参考，并非保证送达时间。/,'home Chinese transit disclaimer');
+assert.match(rates,/Reference transit time is approximately 12–18 days and is not a guaranteed delivery time\./,'rates sea-freight transit disclaimer');
+assert.match(rates,/Reference transit time is approximately 3–6 days and is not a guaranteed delivery time\./,'rates air-freight transit disclaimer');
+assert.match(rates,/参考运输时效约为 12–18 天，并非保证送达时间。/,'rates Chinese sea-freight transit disclaimer');
+assert.match(rates,/参考运输时效约为 3–6 天，并非保证送达时间。/,'rates Chinese air-freight transit disclaimer');
+assert.match(air,/Reference transit is approximately 3–6 days and is not a guaranteed delivery time\./,'air service-page transit disclaimer');
+assert.match(calculatorScript,/transit:'12–18 days'/,'calculator sea-freight transit');
+assert.match(calculatorScript,/transit:'3–6 days'/,'calculator air-freight transit');
+assert.match(calculatorScript,/transitDisclaimer:'Reference only; not a guaranteed delivery time\.'/,'calculator English transit disclaimer');
+assert.match(calculatorScript,/transitDisclaimer:'仅供参考，并非保证送达时间。'/,'calculator Chinese transit disclaimer');
+assert.match(home,/For cargo accepted after review, standard quotations include customs clearance and normal delivery to the agreed Singapore address\./,'home conditional clearance inclusion');
+assert.match(home,/对于审核后可承运的货物，标准报价包含清关服务及新加坡约定地址的普通派送。/,'home Chinese conditional clearance inclusion');
+assert.match(rates,/For cargo accepted after review, standard shipping rates include customs clearance and normal delivery to the agreed Singapore address\./,'rates conditional clearance inclusion');
+assert.match(rates,/许可证、特殊货物清关要求、进口商责任及非标准派送费用须根据实际货物另行确认。/,'rates Chinese clearance limitations');
+assert.doesNotMatch(home,/Customs Clearance Included<|费用包含清关及新加坡全岛普通地址派送到门/,'home has no unconditional clearance summary');
+assert.doesNotMatch(rates,/data-en="Customs clearance included"|运输价格包含清关及新加坡全岛普通地址派送到门/,'rates have no unconditional clearance summary');
+assert.match(sea,/supplier pickup or receipt at the China warehouse, multi-supplier consolidation, packing and final measurement, shared-container loading, sea transport, Singapore deconsolidation and customs-clearance arrangements/,'complete LCL process');
+assert.match(sea,/precise sequence and handover points depend on the cargo and confirmed service scope/,'LCL sequence remains shipment-specific');
 for(const relative of ['index.html','sea-freight-china-to-singapore/index.html','air-freight-china-to-singapore/index.html','furniture-shipping-china-to-singapore/index.html','building-materials-shipping-to-singapore/index.html','machinery-shipping-china-to-singapore/index.html']){
   const html=fs.readFileSync(path.join(root,relative),'utf8');
   assert.match(html,/href="\/shipping-rates\//,`${relative}: rates link`);

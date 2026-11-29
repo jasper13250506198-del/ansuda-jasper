@@ -50,14 +50,14 @@
     else if(chargeableVolume<=.4+EPSILON)baseFreight=70;
     else if(chargeableVolume<=1+EPSILON)baseFreight=80;
     else baseFreight=safeCalculation(chargeableVolume*80,'Bulky-cargo freight');
-    return{mode:'bulky',packageCount:summary.packageCount,actualVolume,chargeableVolume,actualWeight:summary.actualWeight,volumetricWeight:summary.volumetricWeight,chargeableWeight:null,baseFreight:roundMoney(baseFreight),surcharge:0,total:roundMoney(baseFreight),transit:'12–15 working days',provisional:false};
+    return{mode:'bulky',packageCount:summary.packageCount,actualVolume,chargeableVolume,actualWeight:summary.actualWeight,volumetricWeight:summary.volumetricWeight,chargeableWeight:null,baseFreight:roundMoney(baseFreight),surcharge:0,total:roundMoney(baseFreight),transit:'12–18 days',provisional:false};
   }
 
   function calculateSmall(summary){
     const chargeableWeight=ceilKg(summary.smallParcelWeight);
     const surcharge=chargeableWeight<10-EPSILON?6:0;
     const baseFreight=safeCalculation(chargeableWeight*1.8,'Small-parcel freight');
-    return{mode:'small',packageCount:summary.packageCount,actualVolume:summary.volumeCm3/1000000,chargeableVolume:null,actualWeight:summary.actualWeight,volumetricWeight:summary.volumetricWeight,chargeableWeight,baseFreight:roundMoney(baseFreight),surcharge,total:roundMoney(baseFreight+surcharge),transit:'12–15 working days',provisional:false};
+    return{mode:'small',packageCount:summary.packageCount,actualVolume:summary.volumeCm3/1000000,chargeableVolume:null,actualWeight:summary.actualWeight,volumetricWeight:summary.volumetricWeight,chargeableWeight,baseFreight:roundMoney(baseFreight),surcharge,total:roundMoney(baseFreight+surcharge),transit:'12–18 days',provisional:false};
   }
 
   function airRate(weight){
@@ -102,7 +102,7 @@
   let currentLang=new URLSearchParams(location.search).get('lang')==='zh'?'zh':'en',lastResult=null,quoteUnavailableReason=null;
   const money=value=>`S$${Number(value).toFixed(2)}`;
   const number=(value,digits=2)=>Number(value).toLocaleString('en-SG',{maximumFractionDigits:digits});
-  const text={en:{package:'Package group',remove:'Remove',invalid:'Please correct the package information.',notUsed:'Not used',notApplicable:'None',reference:'Reference estimate — final warehouse measurements, cargo acceptance, GST and any confirmed special-service charges prevail.',modified:'Cargo details changed. Please calculate the freight again.',failed:'The estimate is unavailable. Correct the information and calculate again.',gst:'Import GST is charged separately.',airline:'This surcharge is charged by the airline, not ANSUDA Logistics.'},zh:{package:'包裹组',remove:'删除',invalid:'请检查并更正包裹资料。',notUsed:'不适用',notApplicable:'无',reference:'此为参考估算；最终以仓库实测、货物审核、GST及经确认的特殊服务费用为准。',modified:'货物资料已修改，请重新计算运费。',failed:'当前无法生成估算，请更正资料后重新计算。',gst:'进口 GST 另计。',airline:'此附加费由航空公司收取，并非 ANSUDA Logistics 收取。'}};
+  const text={en:{package:'Package group',remove:'Remove',invalid:'Please correct the package information.',notUsed:'Not used',notApplicable:'None',reference:'Reference estimate — final warehouse measurements, cargo acceptance, GST and any confirmed special-service charges prevail.',transitDisclaimer:'Reference only; not a guaranteed delivery time.',modified:'Cargo details changed. Please calculate the freight again.',failed:'The estimate is unavailable. Correct the information and calculate again.',gst:'Import GST is charged separately.',airline:'This surcharge is charged by the airline, not ANSUDA Logistics.'},zh:{package:'包裹组',remove:'删除',invalid:'请检查并更正包裹资料。',notUsed:'不适用',notApplicable:'无',reference:'此为参考估算；最终以仓库实测、货物审核、GST及经确认的特殊服务费用为准。',transitDisclaimer:'仅供参考，并非保证送达时间。',modified:'货物资料已修改，请重新计算运费。',failed:'当前无法生成估算，请更正资料后重新计算。',gst:'进口 GST 另计。',airline:'此附加费由航空公司收取，并非 ANSUDA Logistics 收取。'}};
 
   function applyLanguage(lang){
     currentLang=lang;document.documentElement.lang=lang;
@@ -135,7 +135,7 @@
   function failQuote(){lastResult=null;quoteUnavailableReason='failed';disableQuote();showUnavailable(quoteUnavailableReason)}
   function render(result){
     const t=text[currentLang];lastResult=result;quoteUnavailableReason=null;
-    setResult('resultPackages',number(result.packageCount,0));setResult('resultActualVolume',`${number(result.actualVolume,4)} CBM`);setResult('resultChargeableVolume',result.chargeableVolume===null?t.notUsed:`${number(result.chargeableVolume,1)} CBM`);setResult('resultActualWeight',`${number(result.actualWeight,2)} KG`);setResult('resultVolumetricWeight',`${number(result.volumetricWeight,2)} KG`);setResult('resultChargeableWeight',result.chargeableWeight===null?t.notUsed:`${number(result.chargeableWeight,2)} KG`);setResult('resultBase',money(result.baseFreight));setResult('resultSurcharge',result.surcharge?money(result.surcharge):t.notApplicable);setResult('resultTotal',money(result.total));setResult('resultTransit',result.transit);
+    setResult('resultPackages',number(result.packageCount,0));setResult('resultActualVolume',`${number(result.actualVolume,4)} CBM`);setResult('resultChargeableVolume',result.chargeableVolume===null?t.notUsed:`${number(result.chargeableVolume,1)} CBM`);setResult('resultActualWeight',`${number(result.actualWeight,2)} KG`);setResult('resultVolumetricWeight',`${number(result.volumetricWeight,2)} KG`);setResult('resultChargeableWeight',result.chargeableWeight===null?t.notUsed:`${number(result.chargeableWeight,2)} KG`);setResult('resultBase',money(result.baseFreight));setResult('resultSurcharge',result.surcharge?money(result.surcharge):t.notApplicable);setResult('resultTotal',money(result.total));setResult('resultTransit',`${result.transit} · ${t.transitDisclaimer}`);
     const status=document.getElementById('resultStatus');status.textContent=result.notice||t.reference;status.classList.toggle('status',Boolean(result.notice));document.getElementById('resultGst').textContent=t.gst;document.getElementById('resultAirline').textContent=result.mode==='air'&&result.surcharge?t.airline:'';
     quoteLink.href=buildWhatsApp(result);quoteLink.setAttribute('aria-disabled','false');quoteLink.removeAttribute('tabindex');
   }

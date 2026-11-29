@@ -9,10 +9,13 @@ const airFromKg=kg=>{const quantity=Math.ceil(kg/30);return rates.calculate('air
 
 const bulkyCases=[[.05,40,.1],[.1,40,.1],[.15,50,.2],[.45,80,.5],[.8,80,.8],[1,80,1],[1.01,88,1.1],[1.15,96,1.2],[1.3,104,1.3],[2.5,200,2.5]];
 for(const[cbm,total,chargeable]of bulkyCases){const result=bulkyFromCbm(cbm);near(result.total,total,`bulky ${cbm} total`);near(result.chargeableVolume,chargeable,`bulky ${cbm} chargeable volume`)}
+assert.equal(bulkyFromCbm(.15).transit,'12–18 days');
 
 for(const[kg,total]of[[5,15],[9,22.2],[10,18],[20,36]])near(smallFromKg(kg).total,total,`small ${kg} KG`);
+assert.equal(smallFromKg(5).transit,'12–18 days');
 
 for(const[kg,chargeable,total]of[[1,1,11],[2,2,17],[2.1,3,18],[10,10,60],[11,11,60.5],[50,50,275],[51,51,270.3],[100,100,530],[101,101,515.1]]){const result=airFromKg(kg);near(result.chargeableWeight,chargeable,`air ${kg} chargeable weight`);near(result.total,total,`air ${kg} total`)}
+assert.equal(airFromKg(10).transit,'3–6 days');
 
 const weightTrigger=rates.calculate('air',[{length:150,width:10,height:10,unit:'cm',weight:30.01,quantity:1}]);
 assert.equal(weightTrigger.surcharge,60);assert.equal(weightTrigger.total,weightTrigger.baseFreight+60);
