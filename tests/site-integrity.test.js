@@ -12,6 +12,8 @@ const publicSource=publicSourceFiles.map(file=>fs.readFileSync(file,'utf8')).joi
 
 for(const file of htmlFiles){
   const html=fs.readFileSync(file,'utf8');
+  assert.equal((html.match(/gtm\.js\?id=GTM-TRXMZGNH/g)||[]).length,1,`${file}: exactly one Google tag`);
+  assert.equal((html.match(/google-ads-tracking\.js/g)||[]).length,1,`${file}: exactly one WhatsApp conversion tracker`);
   assert.match(html,/<title>[^<]+<\/title>/,`${file}: title`);
   assert.match(html,/<meta name="description" content="[^"]+">/,`${file}: meta description`);
   assert.match(html,/<link rel="canonical" href="https:\/\/sgshipping\.com\.cn\/[^"]*">/,`${file}: canonical`);
@@ -24,6 +26,11 @@ for(const file of htmlFiles){
     assert.ok(fs.existsSync(target),`${file}: missing internal target ${url}`);
   }
 }
+
+const conversionTracker=fs.readFileSync(path.join(root,'assets/google-ads-tracking.js'),'utf8');
+assert.match(conversionTracker,/AW-18604040787\/k8l1CIvD1sMdENPEjKdF/,'conversion ID and label from the original Google Ads event snippet');
+assert.doesNotMatch(conversionTracker,/k811CIvD1sMdENPEjKdF/,'do not use the screenshot transcription with two digit ones');
+assert.doesNotMatch(conversionTracker,/Name \/ Company|Cargo details|text=/,'conversion payload contains no enquiry or WhatsApp prefill data');
 
 for(const relative of ['shipping-rates/index.html','shipping-calculator/index.html']){
   const html=fs.readFileSync(path.join(root,relative),'utf8');
