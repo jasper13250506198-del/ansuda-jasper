@@ -27,17 +27,27 @@
   }
 
   function readChoice(){
+    let storedChoice=null;
     try{
-      const stored=window.localStorage.getItem(storageKey);
-      if(validChoices.has(stored))return stored;
+      const raw=window.localStorage.getItem(storageKey);
+      if(raw){
+        let parsed=null;
+        try{parsed=JSON.parse(raw)}catch(_error){parsed=null}
+        if(parsed&&validChoices.has(parsed.choice)&&typeof parsed.savedAt==='number'&&Number.isFinite(parsed.savedAt)){
+          const ageMs=Date.now()-parsed.savedAt;
+          if(ageMs<=preferenceLifetime*1000)storedChoice=parsed.choice;
+        }
+        if(!storedChoice)window.localStorage.removeItem(storageKey);
+      }
     }catch(_error){}
+    if(storedChoice)return storedChoice;
     const match=document.cookie.match(new RegExp('(?:^|; )'+cookieName+'=([^;]*)'));
     const stored=match?decodeURIComponent(match[1]):'';
     return validChoices.has(stored)?stored:'unset';
   }
 
   function persistChoice(value){
-    try{window.localStorage.setItem(storageKey,value)}catch(_error){}
+    try{window.localStorage.setItem(storageKey,JSON.stringify({choice:value,savedAt:Date.now()}))}catch(_error){}
     const secure=window.location.protocol==='https:'?'; Secure':'';
     document.cookie=`${cookieName}=${encodeURIComponent(value)}; Max-Age=${preferenceLifetime}; Path=/; SameSite=Lax${secure}`;
   }

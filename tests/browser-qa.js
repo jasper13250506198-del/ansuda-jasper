@@ -20,7 +20,7 @@ const server=http.createServer((request,response)=>{
   response.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream'});fs.createReadStream(file).pipe(response);
 });
 async function warmImages(page){await page.evaluate(async()=>{for(let y=0;y<document.body.scrollHeight;y+=700){window.scrollTo(0,y);await new Promise(resolve=>setTimeout(resolve,20))}window.scrollTo(0,0);const images=Promise.all([...document.images].map(img=>img.complete?Promise.resolve():new Promise(resolve=>{img.addEventListener('load',resolve,{once:true});img.addEventListener('error',resolve,{once:true})})));await Promise.race([images,new Promise(resolve=>setTimeout(resolve,2500))])})}
-async function localPage(browser,width){const page=await browser.newPage({viewport:{width,height:width<500?844:1000}});await page.addInitScript(()=>{try{localStorage.setItem('ansuda_tracking_consent_v1','denied')}catch(_error){}});await page.route('https://www.googletagmanager.com/**',request=>request.abort('blockedbyclient'));return page}
+async function localPage(browser,width){const page=await browser.newPage({viewport:{width,height:width<500?844:1000}});await page.addInitScript(()=>{try{localStorage.setItem('ansuda_tracking_consent_v1',JSON.stringify({choice:'denied',savedAt:Date.now()}))}catch(_error){}});await page.route('https://www.googletagmanager.com/**',request=>request.abort('blockedbyclient'));return page}
 
 async function run(){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

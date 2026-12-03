@@ -26,7 +26,7 @@ async function fillGroup(row,values={}){
 
 async function newTestPage(browser){
   const page=await browser.newPage({viewport:{width:1440,height:900}});
-  await page.addInitScript(()=>{try{localStorage.setItem('ansuda_tracking_consent_v1','denied')}catch(_error){}});
+  await page.addInitScript(()=>{try{localStorage.setItem('ansuda_tracking_consent_v1',JSON.stringify({choice:'denied',savedAt:Date.now()}))}catch(_error){}});
   await page.route('https://www.googletagmanager.com/**',request=>request.fulfill({status:200,contentType:'application/javascript',body:''}));
   return page;
 }

@@ -35,16 +35,20 @@ const server=http.createServer((request,response)=>{
   fs.createReadStream(file).pipe(response);
 });
 
+const googleHosts=['www.googletagmanager.com','www.google-analytics.com','google-analytics.com','www.doubleclick.net','doubleclick.net','googleads.g.doubleclick.net','stats.g.doubleclick.net','www.google.com'];
+
 async function preparePage(browser,{width,choice}){
   const page=await browser.newPage({viewport:{width,height:width<500?844:1000}});
   const googleRequests=[];
-  await page.route('https://www.googletagmanager.com/**',request=>{
-    googleRequests.push(request.request().url());
-    return request.fulfill({status:200,contentType:'application/javascript',body:''});
-  });
+  for(const host of googleHosts){
+    await page.route(`https://${host}/**`,request=>{
+      googleRequests.push(request.request().url());
+      return request.fulfill({status:200,contentType:'application/javascript',body:''});
+    });
+  }
   if(choice){
     await page.addInitScript(({key,value})=>{
-      try{window.localStorage.setItem(key,value)}catch(_error){}
+      try{window.localStorage.setItem(key,JSON.stringify({choice:value,savedAt:Date.now()}))}catch(_error){}
     },{key:consentKey,value:choice});
   }
   return{page,googleRequests};
@@ -67,7 +71,7 @@ async function preventWhatsAppNavigation(page){
 }
 
 async function conversionCalls(page){
-  return page.evaluate(()=>window.__conversionCalls.map(args=>({
+  return page.evaluate(()=>window.__conversionCalls.filter(args=>args[1]==='conversion').map(args=>({
     command:args[0],
     event:args[1],
     sendTo:args[2]&&args[2].send_to,
@@ -207,6 +211,62 @@ async function run(){
       assert.match(dynamicUrl,/^https:\/\/wa\.me\/8613250506198\?text=/,`calculator ${choice}: generated WhatsApp prefill`);
       if(choice==='denied')assert.equal(calculator.googleRequests.length,0,'calculator denied: no Google request');
       await calculator.page.close();
+    }
+
+    // Lifecycle: first visit -> grant -> withdraw -> re-grant
+    {
+      const life=await preparePage(browser,{width:1440});
+      const lpage=life.page;
+      await lpage.goto(base+'/',{waitUntil:'load'});
+      assert.equal(await lpage.evaluate(()=>window.AnsudaPrivacyConsent.getStatus()),'unset','lifecycle: first visit has no choice');
+      assert.equal(life.googleRequests.length,0,'lifecycle: no Google request before a choice');
+      assert.equal(await lpage.locator('#ansudaPrivacyBanner').isVisible(),true,'lifecycle: banner shown on first visit');
+
+      await installConversionSpy(lpage);
+      await preventWhatsAppNavigation(lpage);
+
+      await lpage.locator('#ansudaPrivacyBanner [data-privacy-action="accept"]').click();
+      assert.equal(await lpage.evaluate(()=>window.AnsudaPrivacyConsent.getStatus()),'granted','lifecycle: granted after accept');
+      assert.equal(life.googleRequests.length,1,'lifecycle: one Google tag request after grant');
+      const waLink=lpage.locator('a[href^="https://wa.me/8613250506198"]:not([aria-disabled="true"])').first();
+      await waLink.evaluate(link=>link.click());
+      assert.equal((await conversionCalls(lpage)).length,1,'lifecycle: one conversion after grant');
+      const requestsAfterGrant=life.googleRequests.length;
+
+      await lpage.evaluate(()=>{document.cookie='_gcl_test=1; Path=/'});
+      await lpage.evaluate(()=>window.AnsudaPrivacyConsent.setChoice('denied'));
+      assert.equal(await lpage.evaluate(()=>window.AnsudaPrivacyConsent.getStatus()),'denied','lifecycle: consent withdrawn');
+      assert.doesNotMatch(await lpage.evaluate(()=>document.cookie),/_gcl_/,'lifecycle: measurement cookies removed on withdrawal');
+      assert.equal(life.googleRequests.length,requestsAfterGrant,'lifecycle: no new Google request after withdrawal');
+      await waLink.evaluate(link=>link.click());
+      assert.equal((await conversionCalls(lpage)).length,1,'lifecycle: no new conversion after withdrawal');
+
+      await lpage.evaluate(()=>window.AnsudaPrivacyConsent.setChoice('granted'));
+      assert.equal(await lpage.evaluate(()=>window.AnsudaPrivacyConsent.getStatus()),'granted','lifecycle: re-consented');
+      assert.equal(await lpage.locator('script[data-ansuda-google-tag]').count(),1,'lifecycle: no duplicate Google tag script');
+      await waLink.evaluate(link=>link.click());
+      assert.equal((await conversionCalls(lpage)).length,2,'lifecycle: conversion after re-consent');
+      const waHref=await waLink.getAttribute('href');
+      assert.match(waHref,/^https:\/\/wa\.me\/8613250506198\?text=/,'lifecycle: WhatsApp destination and prefill remain intact');
+      await lpage.close();
+    }
+
+    // Preference expiry after 180 days, including the localStorage record
+    const expiredMs=(60*60*24*180+1)*1000;
+    for(const [label,payload] of [
+      ['expired grant',{choice:'granted',savedAt:Date.now()-expiredMs}],
+      ['legacy raw value','granted'],
+      ['corrupt record','{broken-json']
+    ]){
+      const pagePair=await preparePage(browser,{width:1440});
+      await pagePair.page.addInitScript(({key,payload})=>{
+        try{localStorage.setItem(key,typeof payload==='string'?payload:JSON.stringify(payload))}catch(_error){}
+      },{key:consentKey,payload});
+      await pagePair.page.goto(base+'/',{waitUntil:'load'});
+      assert.equal(await pagePair.page.evaluate(()=>window.AnsudaPrivacyConsent.getStatus()),'unset',`${label}: expired/invalid preference treated as unset`);
+      assert.equal(pagePair.googleRequests.length,0,`${label}: no Google request`);
+      assert.equal(await pagePair.page.evaluate(key=>localStorage.getItem(key),consentKey),null,`${label}: stale localStorage record cleared`);
+      await pagePair.page.close();
     }
 
     console.log(`Passed consent-gated Google Ads checks across ${routes.length} pages and ${widths.join(', ')}px viewports; verified ${acceptedLinks} accepted and ${rejectedLinks} rejected WhatsApp-link interactions without live conversion traffic.`);
