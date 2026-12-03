@@ -12,6 +12,10 @@ const publicSource=publicSourceFiles.map(file=>fs.readFileSync(file,'utf8')).joi
 
 for(const file of htmlFiles){
   const html=fs.readFileSync(file,'utf8');
+  assert.doesNotMatch(html,/https:\/\/www\.googletagmanager\.com\//,`${file}: Google must not load before consent`);
+  assert.equal((html.match(/privacy-consent\.js/g)||[]).length,1,`${file}: exactly one consent controller`);
+  assert.equal((html.match(/privacy-consent\.css/g)||[]).length,1,`${file}: exactly one consent stylesheet`);
+  assert.equal((html.match(/google-ads-tracking\.js/g)||[]).length,1,`${file}: exactly one WhatsApp conversion tracker`);
   assert.match(html,/<title>[^<]+<\/title>/,`${file}: title`);
   assert.match(html,/<meta name="description" content="[^"]+">/,`${file}: meta description`);
   assert.match(html,/<link rel="canonical" href="https:\/\/sgshipping\.com\.cn\/[^"]*">/,`${file}: canonical`);
@@ -24,6 +28,23 @@ for(const file of htmlFiles){
     assert.ok(fs.existsSync(target),`${file}: missing internal target ${url}`);
   }
 }
+
+const conversionTracker=fs.readFileSync(path.join(root,'assets/google-ads-tracking.js'),'utf8');
+const privacyConsent=fs.readFileSync(path.join(root,'assets/privacy-consent.js'),'utf8');
+assert.match(conversionTracker,/conversionId='AW-18604040787'/,'conversion ID from the original Google Ads event snippet');
+assert.match(conversionTracker,/conversionLabel='k8l1CIvD1sMdENPEjKdF'/,'conversion label from the original Google Ads event snippet');
+assert.doesNotMatch(conversionTracker,/k811CIvD1sMdENPEjKdF/,'do not use the screenshot transcription with two digit ones');
+assert.doesNotMatch(conversionTracker,/Name \/ Company|Cargo details|text=/,'conversion payload contains no enquiry or WhatsApp prefill data');
+assert.match(conversionTracker,/hasAdsConsent/,'conversion tracking is consent-gated');
+assert.match(privacyConsent,/googleTagId='AW-18604040787'/,'Google tag is directly associated with the Google Ads conversion ID');
+assert.match(privacyConsent,/gtag\/js\?id=/,'Google tag uses the gtag.js loader');
+assert.doesNotMatch(privacyConsent,/GTM-TRXMZGNH|gtm\.js\?id=/,'the former Tag Manager container is not used as a Google Ads tag');
+for(const field of ['ad_storage','analytics_storage','ad_user_data','ad_personalization'])assert.match(privacyConsent,new RegExp(`${field}:value`),`Consent Mode v2 field ${field}`);
+assert.match(privacyConsent,/consent','default',consentValues\('denied'\)/,'tracking consent defaults to denied');
+assert.match(privacyConsent,/If you reject before accepting, the Google tag is not loaded/,'English privacy statement');
+assert.match(privacyConsent,/如果您在同意前选择拒绝，Google tag 不会加载/,'Chinese privacy statement');
+assert.match(privacyConsent,/Refusing tracking does not prevent WhatsApp contact, the enquiry form or freight calculations/,'English refusal notice');
+assert.match(privacyConsent,/拒绝追踪不会妨碍 WhatsApp 联系、询价表单或运费计算/,'Chinese refusal notice');
 
 for(const relative of ['shipping-rates/index.html','shipping-calculator/index.html']){
   const html=fs.readFileSync(path.join(root,relative),'utf8');

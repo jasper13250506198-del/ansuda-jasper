@@ -24,8 +24,15 @@ async function fillGroup(row,values={}){
   await row.locator('[data-field="unit"]').selectOption(data.unit);
 }
 
-async function openCalculated(browser,base){
+async function newTestPage(browser){
   const page=await browser.newPage({viewport:{width:1440,height:900}});
+  await page.addInitScript(()=>{try{localStorage.setItem('ansuda_tracking_consent_v1',JSON.stringify({choice:'denied',savedAt:Date.now()}))}catch(_error){}});
+  await page.route('https://www.googletagmanager.com/**',request=>request.fulfill({status:200,contentType:'application/javascript',body:''}));
+  return page;
+}
+
+async function openCalculated(browser,base){
+  const page=await newTestPage(browser);
   await page.goto(base+'/shipping-calculator/',{waitUntil:'networkidle'});
   await fillGroup(page.locator('.package-row').first());
   await page.locator('button[type="submit"]').click();
@@ -35,7 +42,7 @@ async function openCalculated(browser,base){
 }
 
 async function calculatePage(browser,base,mode,groups){
-  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  const page=await newTestPage(browser);
   await page.goto(base+'/shipping-calculator/',{waitUntil:'networkidle'});
   await page.locator('#shippingMode').selectOption(mode);
   await fillGroup(page.locator('.package-row').first(),groups[0]);
@@ -92,7 +99,7 @@ async function run(){
       const page=await openCalculated(browser,base);const href=await page.locator('#calculatorWhatsApp').getAttribute('href');await page.locator('#langBtn').click();assert.equal(await page.locator('#langBtn').getAttribute('lang'),'en');assert.equal(await page.locator('#calculatorWhatsApp').getAttribute('aria-disabled'),'false');assert.equal(await page.locator('#calculatorWhatsApp').getAttribute('href'),href);await page.locator('[data-field="length"]').fill('20');await assertDisabled(page,/货物资料已修改/);await page.locator('#langBtn').click();assert.equal(await page.locator('#langBtn').getAttribute('lang'),'zh');await assertDisabled(page,/Cargo details changed/);await page.close();scenarios++;
     }
     {
-      const page=await browser.newPage({viewport:{width:1440,height:900}});await page.goto(base+'/shipping-calculator/');await assertDisabled(page,/Complete the form/);await page.close();scenarios++;
+      const page=await newTestPage(browser);await page.goto(base+'/shipping-calculator/');await assertDisabled(page,/Complete the form/);await page.close();scenarios++;
     }
     console.log(`Passed ${scenarios} browser state and WhatsApp invalidation regression scenarios.`);
 
