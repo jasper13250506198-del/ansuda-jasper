@@ -8,6 +8,7 @@ const {chromium}=require('playwright');
 
 const root=path.resolve(__dirname,'..');
 const evidenceDir=process.env.EVIDENCE_DIR||'';
+const consentKey='ansuda_tracking_consent_v1';
 const routes=[
   '/',
   '/shipping-rates/',
@@ -19,6 +20,7 @@ const routes=[
   '/machinery-shipping-china-to-singapore/'
 ];
 const widths=[320,390,768,1440];
+const googleTagId='AW-18604040787';
 const sendTo='AW-18604040787/k8l1CIvD1sMdENPEjKdF';
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.jpg':'image/jpeg','.webp':'image/webp','.avif':'image/avif'};
 
@@ -33,10 +35,30 @@ const server=http.createServer((request,response)=>{
   fs.createReadStream(file).pipe(response);
 });
 
+async function preparePage(browser,{width,choice}){
+  const page=await browser.newPage({viewport:{width,height:width<500?844:1000}});
+  const googleRequests=[];
+  await page.route('https://www.googletagmanager.com/**',request=>{
+    googleRequests.push(request.request().url());
+    return request.fulfill({status:200,contentType:'application/javascript',body:''});
+  });
+  if(choice){
+    await page.addInitScript(({key,value})=>{
+      try{window.localStorage.setItem(key,value)}catch(_error){}
+    },{key:consentKey,value:choice});
+  }
+  return{page,googleRequests};
+}
+
 async function installConversionSpy(page){
   await page.evaluate(()=>{
     window.__conversionCalls=[];
     window.gtag=(...args)=>window.__conversionCalls.push(args);
+  });
+}
+
+async function preventWhatsAppNavigation(page){
+  await page.evaluate(()=>{
     document.addEventListener('click',event=>{
       const link=event.target instanceof Element?event.target.closest('a[href*="wa.me/8613250506198"]'):null;
       if(link)event.preventDefault();
@@ -53,92 +75,141 @@ async function conversionCalls(page){
   })));
 }
 
+async function assertAllWhatsAppLinks(page,{expectedToTrack,label}){
+  await installConversionSpy(page);
+  await preventWhatsAppNavigation(page);
+  const links=page.locator('a[href^="https://wa.me/8613250506198"]:not([aria-disabled="true"])');
+  const count=await links.count();
+  assert.ok(count>0,`${label}: at least one enabled WhatsApp link`);
+  for(let index=0;index<count;index++){
+    await links.nth(index).evaluate(link=>link.click());
+    const calls=await conversionCalls(page);
+    assert.equal(calls.length,expectedToTrack?index+1:0,`${label}: WhatsApp link ${index+1}/${count} conversion count`);
+    if(expectedToTrack){
+      assert.deepEqual(calls[index],{
+        command:'event',event:'conversion',sendTo,
+        keys:['event_callback','send_to']
+      },`${label}: WhatsApp link ${index+1}/${count} payload`);
+    }
+  }
+  return count;
+}
+
+async function fillCalculator(page){
+  await page.locator('[data-field="length"]').fill('15');
+  await page.locator('[data-field="width"]').fill('100');
+  await page.locator('[data-field="height"]').fill('100');
+  await page.locator('[data-field="weight"]').fill('10');
+  await page.locator('button[type="submit"]').click();
+}
+
 async function run(){
   if(evidenceDir)fs.mkdirSync(evidenceDir,{recursive:true});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base=`http://127.0.0.1:${server.address().port}`;
   const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE||chromium.executablePath()});
+  let acceptedLinks=0;
+  let rejectedLinks=0;
   try{
     for(const width of widths){
       for(const route of routes){
-        const page=await browser.newPage({viewport:{width,height:width<500?844:1000}});
-        await page.route('https://www.googletagmanager.com/**',request=>request.fulfill({status:200,contentType:'application/javascript',body:''}));
+        const label=`${route} ${width}px rejected`;
+        const{page,googleRequests}=await preparePage(browser,{width});
         await page.goto(base+route,{waitUntil:'load'});
+        assert.equal(googleRequests.length,0,`${label}: Google tag must not load before a choice`);
+        assert.equal(await page.locator('#ansudaPrivacyBanner').isVisible(),true,`${label}: consent banner`);
+        const overflowBefore=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
+        assert.ok(overflowBefore<=0,`${label}: banner horizontal overflow ${overflowBefore}px`);
+
+        if(route==='/'&&width===390){
+          await page.locator('#ansudaPrivacyBanner [data-privacy-action="details"]').click();
+          assert.match(await page.locator('#ansudaPrivacyBody').innerText(),/Optional Google Ads measurement/,'English privacy notice');
+          if(evidenceDir)await page.screenshot({path:path.join(evidenceDir,'privacy-dialog-390.png')});
+          await page.locator('#ansudaPrivacyBackdrop [data-privacy-action="language"]').click();
+          assert.match(await page.locator('#ansudaPrivacyBody').innerText(),/可选的 Google Ads 衡量/,'Chinese privacy notice');
+          await page.locator('#ansudaPrivacyBackdrop [data-privacy-action="close"]').last().click();
+        }
+
+        await page.locator('#ansudaPrivacyBanner [data-privacy-action="reject"]').click();
+        assert.equal(await page.evaluate(()=>window.AnsudaPrivacyConsent.getStatus()),'denied',`${label}: denied status`);
+        assert.equal(googleRequests.length,0,`${label}: rejection must not load Google tag`);
+        assert.equal(await page.locator('script[data-ansuda-google-tag]').count(),0,`${label}: no Google script element`);
+
+        const navigationPrevented=await page.evaluate(()=>{
+          let state=null;
+          document.addEventListener('click',event=>{
+            const link=event.target instanceof Element?event.target.closest('a[href*="wa.me/8613250506198"]'):null;
+            if(!link)return;
+            state=event.defaultPrevented;
+            event.preventDefault();
+          },{once:true});
+          document.querySelector('a[href^="https://wa.me/8613250506198"]:not([aria-disabled="true"])').click();
+          return state;
+        });
+        assert.equal(navigationPrevented,false,`${label}: tracking must not block WhatsApp navigation`);
+        rejectedLinks+=await assertAllWhatsAppLinks(page,{expectedToTrack:false,label});
+        await page.close();
+
+        const acceptedLabel=`${route} ${width}px accepted`;
+        const accepted=await preparePage(browser,{width,choice:'granted'});
+        await accepted.page.goto(base+route,{waitUntil:'load'});
+        assert.deepEqual(accepted.googleRequests,[`https://www.googletagmanager.com/gtag/js?id=${googleTagId}`],`${acceptedLabel}: one correctly associated Google tag`);
+        assert.equal(await accepted.page.evaluate(()=>window.AnsudaPrivacyConsent.getStatus()),'granted',`${acceptedLabel}: granted status`);
+        assert.equal(await accepted.page.locator('#ansudaPrivacyBanner').isVisible(),false,`${acceptedLabel}: no repeated banner`);
+        assert.equal(await accepted.page.locator('script[data-ansuda-google-tag]').count(),1,`${acceptedLabel}: one Google script element`);
+        const overflow=await accepted.page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
+        assert.ok(overflow<=0,`${acceptedLabel}: horizontal overflow ${overflow}px`);
         if(evidenceDir){
           const slug=route==='/'?'home':route.split('/').filter(Boolean).join('-');
-          await page.screenshot({path:path.join(evidenceDir,`${slug}-${width}.png`)});
+          await accepted.page.screenshot({path:path.join(evidenceDir,`${slug}-${width}.png`)});
         }
-        await installConversionSpy(page);
-
-        assert.deepEqual(await conversionCalls(page),[],`${route} ${width}px: a page view must not record a conversion`);
-        const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
-        assert.ok(overflow<=0,`${route} ${width}px: horizontal overflow ${overflow}px`);
-
-        const firstWhatsApp=page.locator('a[href^="https://wa.me/8613250506198"]').first();
-        assert.ok(await firstWhatsApp.count(),`${route} ${width}px: WhatsApp link`);
-        await firstWhatsApp.click();
-        const calls=await conversionCalls(page);
-        assert.equal(calls.length,1,`${route} ${width}px: one click must send one conversion`);
-        assert.deepEqual(calls[0],{
-          command:'event',event:'conversion',sendTo,
-          keys:['event_callback','send_to']
-        },`${route} ${width}px: conversion payload`);
-        await page.close();
+        acceptedLinks+=await assertAllWhatsAppLinks(accepted.page,{expectedToTrack:true,label:acceptedLabel});
+        await accepted.page.close();
       }
     }
 
-    for(const route of routes){
-      const page=await browser.newPage({viewport:{width:1440,height:1000}});
-      await page.route('https://www.googletagmanager.com/**',request=>request.abort('blockedbyclient'));
-      await page.goto(base+route,{waitUntil:'load'});
-      const result=await page.evaluate(()=>{
-        window.gtag=()=>{throw new Error('simulated blocked Google tag')};
-        let defaultPreventedBeforeTestCleanup=null;
-        document.addEventListener('click',event=>{
-          const link=event.target instanceof Element?event.target.closest('a[href*="wa.me/8613250506198"]'):null;
-          if(!link)return;
-          defaultPreventedBeforeTestCleanup=event.defaultPrevented;
-          event.preventDefault();
-        },{once:true});
-        document.querySelector('a[href^="https://wa.me/8613250506198"]').click();
-        return defaultPreventedBeforeTestCleanup;
+    const association=await preparePage(browser,{width:1440,choice:'granted'});
+    await association.page.goto(base+'/',{waitUntil:'load'});
+    const tagCommands=await association.page.evaluate(()=>window.dataLayer.map(entry=>Array.from(entry).map(value=>value instanceof Date?'date':value)));
+    const defaultConsent=tagCommands.find(entry=>entry[0]==='consent'&&entry[1]==='default');
+    const grantedConsent=tagCommands.find(entry=>entry[0]==='consent'&&entry[1]==='update');
+    assert.deepEqual(defaultConsent[2],{ad_storage:'denied',analytics_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'},'Consent Mode v2 defaults');
+    assert.deepEqual(grantedConsent[2],{ad_storage:'granted',analytics_storage:'granted',ad_user_data:'granted',ad_personalization:'granted'},'Consent Mode v2 grant update');
+    assert.ok(tagCommands.some(entry=>entry[0]==='config'&&entry[1]===googleTagId),'Google tag config uses conversion ID');
+    await association.page.close();
+
+    for(const choice of ['granted','denied']){
+      const home=await preparePage(browser,{width:1440,choice});
+      await home.page.goto(base+'/',{waitUntil:'load'});
+      await home.page.evaluate(()=>{
+        window.__conversionCalls=[];
+        window.__openedUrls=[];
+        window.gtag=(...args)=>window.__conversionCalls.push(args);
+        window.open=url=>{window.__openedUrls.push(url);return null};
+        document.querySelector('#quoteForm').dispatchEvent(new SubmitEvent('submit',{bubbles:true,cancelable:true}));
       });
-      assert.equal(result,false,`${route}: blocked tracking must not prevent WhatsApp navigation`);
-      await page.close();
+      assert.equal((await conversionCalls(home.page)).length,choice==='granted'?1:0,`quote form ${choice}: conversion count`);
+      const openedUrls=await home.page.evaluate(()=>window.__openedUrls);
+      assert.equal(openedUrls.length,1,`quote form ${choice}: one WhatsApp opening`);
+      assert.match(openedUrls[0],/^https:\/\/wa\.me\/8613250506198\?text=/,`quote form ${choice}: destination and prefill`);
+      if(choice==='denied')assert.equal(home.googleRequests.length,0,'quote form denied: no Google request');
+      await home.page.close();
+
+      const calculator=await preparePage(browser,{width:390,choice});
+      await calculator.page.goto(base+'/shipping-calculator/',{waitUntil:'load'});
+      await installConversionSpy(calculator.page);
+      await fillCalculator(calculator.page);
+      assert.equal((await conversionCalls(calculator.page)).length,0,`calculator ${choice}: calculation is not a conversion`);
+      const dynamicUrl=await calculator.page.locator('#calculatorWhatsApp').getAttribute('href');
+      await preventWhatsAppNavigation(calculator.page);
+      await calculator.page.locator('#calculatorWhatsApp').click();
+      assert.equal((await conversionCalls(calculator.page)).length,choice==='granted'?1:0,`calculator ${choice}: WhatsApp conversion count`);
+      assert.match(dynamicUrl,/^https:\/\/wa\.me\/8613250506198\?text=/,`calculator ${choice}: generated WhatsApp prefill`);
+      if(choice==='denied')assert.equal(calculator.googleRequests.length,0,'calculator denied: no Google request');
+      await calculator.page.close();
     }
 
-    const home=await browser.newPage({viewport:{width:1440,height:1000}});
-    await home.route('https://www.googletagmanager.com/**',request=>request.fulfill({status:200,contentType:'application/javascript',body:''}));
-    await home.goto(base+'/',{waitUntil:'load'});
-    await home.evaluate(()=>{
-      window.__conversionCalls=[];
-      window.__openedUrls=[];
-      window.gtag=(...args)=>window.__conversionCalls.push(args);
-      window.open=url=>{window.__openedUrls.push(url);return null};
-      document.querySelector('#quoteForm').dispatchEvent(new SubmitEvent('submit',{bubbles:true,cancelable:true}));
-    });
-    assert.equal((await conversionCalls(home)).length,1,'quote form submit sends one conversion');
-    const openedUrls=await home.evaluate(()=>window.__openedUrls);
-    assert.equal(openedUrls.length,1,'quote form keeps one WhatsApp opening');
-    assert.match(openedUrls[0],/^https:\/\/wa\.me\/8613250506198\?text=/,'quote form keeps the existing WhatsApp destination and prefill');
-    await home.close();
-
-    const calculator=await browser.newPage({viewport:{width:390,height:844}});
-    await calculator.route('https://www.googletagmanager.com/**',request=>request.fulfill({status:200,contentType:'application/javascript',body:''}));
-    await calculator.goto(base+'/shipping-calculator/',{waitUntil:'load'});
-    await calculator.locator('[data-field="length"]').fill('15');
-    await calculator.locator('[data-field="width"]').fill('100');
-    await calculator.locator('[data-field="height"]').fill('100');
-    await calculator.locator('[data-field="weight"]').fill('10');
-    await calculator.locator('button[type="submit"]').click();
-    await installConversionSpy(calculator);
-    const dynamicUrl=await calculator.locator('#calculatorWhatsApp').getAttribute('href');
-    await calculator.locator('#calculatorWhatsApp').click();
-    assert.equal((await conversionCalls(calculator)).length,1,'calculator WhatsApp button sends one conversion');
-    assert.match(dynamicUrl,/^https:\/\/wa\.me\/8613250506198\?text=/,'calculator keeps its generated WhatsApp prefill');
-    await calculator.close();
-
-    console.log(`Passed Google Ads WhatsApp tracking checks across ${routes.length} pages and ${widths.join(', ')}px viewports without sending live conversion data.`);
+    console.log(`Passed consent-gated Google Ads checks across ${routes.length} pages and ${widths.join(', ')}px viewports; verified ${acceptedLinks} accepted and ${rejectedLinks} rejected WhatsApp-link interactions without live conversion traffic.`);
   }finally{
     await browser.close();
     server.close();

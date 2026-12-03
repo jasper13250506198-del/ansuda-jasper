@@ -1,10 +1,16 @@
 'use strict';
 
 (function initializeWhatsAppConversionTracking(){
-  const conversionDestination='AW-18604040787/k8l1CIvD1sMdENPEjKdF';
+  const conversionId='AW-18604040787';
+  const conversionLabel='k8l1CIvD1sMdENPEjKdF';
+  const conversionDestination=`${conversionId}/${conversionLabel}`;
   const whatsappHost='wa.me';
   const whatsappPath='/8613250506198';
   const handledEvents=new WeakSet();
+
+  function hasConsent(){
+    return Boolean(window.AnsudaPrivacyConsent&&window.AnsudaPrivacyConsent.hasAdsConsent());
+  }
 
   function isAnsudaWhatsAppLink(link){
     if(!link||link.getAttribute('aria-disabled')==='true')return false;
@@ -18,7 +24,7 @@
 
   function reportConversion(){
     try{
-      if(typeof window.gtag!=='function')return false;
+      if(!hasConsent()||typeof window.gtag!=='function')return false;
       window.gtag('event','conversion',{
         send_to:conversionDestination,
         event_callback:function(){}
