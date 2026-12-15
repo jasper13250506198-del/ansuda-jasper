@@ -8,7 +8,7 @@ const {chromium}=require('playwright');
 const root=path.resolve(__dirname,'..');
 const evidence=process.env.EVIDENCE_DIR||path.join(root,'test-evidence');
 fs.mkdirSync(evidence,{recursive:true});
-const routes=['/','/shipping-rates/','/shipping-calculator/','/sea-freight-china-to-singapore/','/air-freight-china-to-singapore/','/furniture-shipping-china-to-singapore/','/building-materials-shipping-to-singapore/','/machinery-shipping-china-to-singapore/'];
+const routes=['/','/shipping-rates/','/shipping-calculator/','/sea-freight-china-to-singapore/','/air-freight-china-to-singapore/','/furniture-shipping-china-to-singapore/','/building-materials-shipping-to-singapore/','/machinery-shipping-china-to-singapore/','/shipping-cases/','/project-cargo-shipping-china-to-singapore/','/open-top-container-oversized-cargo-shipping/'];
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.xml':'application/xml; charset=utf-8','.jpg':'image/jpeg','.webp':'image/webp','.avif':'image/avif'};
 const server=http.createServer((request,response)=>{
   const pathname=decodeURIComponent(new URL(request.url,'http://127.0.0.1').pathname);
@@ -19,7 +19,7 @@ const server=http.createServer((request,response)=>{
   if(!file.startsWith(root)||!fs.existsSync(file)){response.writeHead(404);return response.end('Not found')}
   response.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream'});fs.createReadStream(file).pipe(response);
 });
-async function warmImages(page){await page.evaluate(async()=>{for(let y=0;y<document.body.scrollHeight;y+=700){window.scrollTo(0,y);await new Promise(resolve=>setTimeout(resolve,20))}window.scrollTo(0,0);const images=Promise.all([...document.images].map(img=>img.complete?Promise.resolve():new Promise(resolve=>{img.addEventListener('load',resolve,{once:true});img.addEventListener('error',resolve,{once:true})})));await Promise.race([images,new Promise(resolve=>setTimeout(resolve,2500))])})}
+async function warmImages(page){await page.evaluate(async()=>{document.querySelectorAll('img[loading="lazy"]').forEach(img=>{img.loading='eager'});for(let y=0;y<document.body.scrollHeight;y+=600){window.scrollTo(0,y);await new Promise(resolve=>setTimeout(resolve,60))}const images=Promise.all([...document.images].filter(img=>new URL(img.currentSrc||img.src,location.href).origin===location.origin).map(img=>img.complete&&img.naturalWidth>0?Promise.resolve():new Promise(resolve=>{img.addEventListener('load',resolve,{once:true});img.addEventListener('error',resolve,{once:true})})));await Promise.race([images,new Promise(resolve=>setTimeout(resolve,8000))]);window.scrollTo(0,0)});const failed=await page.locator('img').evaluateAll(images=>images.filter(img=>new URL(img.currentSrc||img.src,location.href).origin===location.origin&&img.naturalWidth===0).map(img=>img.currentSrc||img.src));assert.deepEqual(failed,[],'all local images load')}
 async function localPage(browser,width){const page=await browser.newPage({viewport:{width,height:width<500?844:1000}});await page.addInitScript(()=>{try{localStorage.setItem('ansuda_tracking_consent_v1',JSON.stringify({choice:'denied',savedAt:Date.now()}))}catch(_error){}});await page.route('https://www.googletagmanager.com/**',request=>request.abort('blockedbyclient'));return page}
 
 async function run(){
@@ -39,14 +39,11 @@ async function run(){
       }
       await page.close();
     }
+    const screenshotRoutes=[['home','/'],['real-cases','/shipping-cases/'],['project-cargo','/project-cargo-shipping-china-to-singapore/'],['furniture','/furniture-shipping-china-to-singapore/']];
     const desktop=await localPage(browser,1440);
-    await desktop.goto(base+'/',{waitUntil:'load'});await warmImages(desktop);await desktop.screenshot({path:path.join(evidence,'after-home-1440.png'),fullPage:true});
-    await desktop.goto(base+'/shipping-rates/',{waitUntil:'load'});await desktop.screenshot({path:path.join(evidence,'shipping-rates-1440.png'),fullPage:true});
-    await desktop.goto(base+'/shipping-calculator/',{waitUntil:'load'});await desktop.screenshot({path:path.join(evidence,'shipping-calculator-1440.png'),fullPage:true});
+    for(const[name,route]of screenshotRoutes){await desktop.goto(base+route,{waitUntil:'load'});await warmImages(desktop);await desktop.screenshot({path:path.join(evidence,`${name}-desktop-1440.png`),fullPage:true})}
     const mobile=await localPage(browser,390);
-    await mobile.goto(base+'/',{waitUntil:'load'});await warmImages(mobile);await mobile.screenshot({path:path.join(evidence,'after-home-390.png'),fullPage:true});
-    await mobile.goto(base+'/shipping-rates/',{waitUntil:'load'});await mobile.screenshot({path:path.join(evidence,'shipping-rates-390.png'),fullPage:true});
-    await mobile.goto(base+'/shipping-calculator/',{waitUntil:'load'});await mobile.screenshot({path:path.join(evidence,'shipping-calculator-390.png'),fullPage:true});
+    for(const[name,route]of screenshotRoutes){await mobile.goto(base+route,{waitUntil:'load'});await warmImages(mobile);await mobile.screenshot({path:path.join(evidence,`${name}-mobile-390.png`),fullPage:true})}
 
     const page=desktop;await page.goto(base+'/shipping-calculator/',{waitUntil:'load'});
     await page.locator('[data-field="length"]').fill('15');await page.locator('[data-field="width"]').fill('100');await page.locator('[data-field="height"]').fill('100');await page.locator('[data-field="weight"]').fill('10');await page.locator('button[type="submit"]').click();
@@ -56,7 +53,7 @@ async function run(){
     await page.locator('.package-row').first().locator('[data-field="length"]').fill('0');await page.locator('button[type="submit"]').click();assert.ok(await page.locator('#calculatorError').isVisible());
     await page.locator('#langBtn').click();assert.match(await page.locator('h1').textContent(),/中国至新加坡/);await page.locator('#addPackage').click();assert.match(await page.locator('.package-title').last().textContent(),/包裹组/);
     assert.deepEqual(errors,[],'browser console/page errors');
-    console.log(`Passed browser QA across ${routes.length} pages at 320, 390, 768 and 1440px; created 6 local evidence screenshots in ${evidence}.`);
+    console.log(`Passed browser QA across ${routes.length} pages at 320, 390, 768 and 1440px; created 8 requested screenshots in ${evidence}.`);
   }finally{await browser.close();server.close()}
 }
 run().catch(error=>{console.error(error);server.close();process.exitCode=1});

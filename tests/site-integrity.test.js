@@ -6,7 +6,7 @@ const root=path.resolve(__dirname,'..');
 
 function walk(dir){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>entry.name==='.git'||entry.name==='tests'?[]:entry.isDirectory()?walk(path.join(dir,entry.name)):[path.join(dir,entry.name)])}
 const htmlFiles=walk(root).filter(file=>file.endsWith('.html')&&!path.basename(file).startsWith('google'));
-assert.equal(htmlFiles.length,8,'expected home, five service pages and two new pages');
+assert.equal(htmlFiles.length,11,'expected home, calculator/rates, five established services and three phase-four pages');
 const publicSourceFiles=walk(root).filter(file=>/\.(?:html|js|json|xml)$/.test(file));
 const publicSource=publicSourceFiles.map(file=>fs.readFileSync(file,'utf8')).join('\n');
 
@@ -70,8 +70,9 @@ assert.match(calculator,/shipping-calculator\.js\?v=[^"']+/,'versioned calculato
 assert.ok(fs.existsSync(path.join(root,'assets/calculator-layout-v3.css')),'V3 layout stylesheet exists');
 
 const sitemap=fs.readFileSync(path.join(root,'sitemap.xml'),'utf8');
-assert.equal((sitemap.match(/<url>/g)||[]).length,8,'sitemap URL count');
+assert.equal((sitemap.match(/<url>/g)||[]).length,11,'sitemap URL count');
 assert.match(sitemap,/shipping-rates\//);assert.match(sitemap,/shipping-calculator\//);
+assert.match(sitemap,/shipping-cases\//);assert.match(sitemap,/project-cargo-shipping-china-to-singapore\//);assert.match(sitemap,/open-top-container-oversized-cargo-shipping\//);
 const sea=fs.readFileSync(path.join(root,'sea-freight-china-to-singapore/index.html'),'utf8');
 assert.match(sea,/12–18 days/,'sea freight transit update');
 assert.match(sea,/each piece uses the greater of actual and volumetric weight/,'sea FAQ final small-parcel rule');
@@ -79,7 +80,7 @@ const air=fs.readFileSync(path.join(root,'air-freight-china-to-singapore/index.h
 assert.match(air,/total actual weight and total volumetric weight are calculated separately/,'air FAQ final rule');
 const home=fs.readFileSync(path.join(root,'index.html'),'utf8');
 const calculatorScript=fs.readFileSync(path.join(root,'assets/shipping-calculator.js'),'utf8');
-assert.doesNotMatch(publicSource,/12[–-]15|working days|12–15 个工作日/i,'no obsolete sea-freight transit wording');
+assert.doesNotMatch(publicSource,/12[–-]15\s*(?:days?|个工作日)|working days/i,'no obsolete sea-freight transit wording');
 assert.match(home,/Sea and air transit times are references only and are not guaranteed delivery times\./,'home English transit disclaimer');
 assert.match(home,/海运及空运时效均仅供参考，并非保证送达时间。/,'home Chinese transit disclaimer');
 assert.match(rates,/Reference transit time is approximately 12–18 days and is not a guaranteed delivery time\./,'rates sea-freight transit disclaimer');
@@ -105,4 +106,4 @@ for(const relative of ['index.html','sea-freight-china-to-singapore/index.html',
   assert.match(html,/href="\/shipping-calculator\//,`${relative}: calculator link`);
 }
 
-console.log(`Passed SEO and internal-link checks across ${htmlFiles.length} HTML pages and 8 sitemap URLs.`);
+console.log(`Passed SEO and internal-link checks across ${htmlFiles.length} HTML pages and 11 sitemap URLs.`);
