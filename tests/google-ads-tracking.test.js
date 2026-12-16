@@ -17,7 +17,10 @@ const routes=[
   '/air-freight-china-to-singapore/',
   '/furniture-shipping-china-to-singapore/',
   '/building-materials-shipping-to-singapore/',
-  '/machinery-shipping-china-to-singapore/'
+  '/machinery-shipping-china-to-singapore/',
+  '/shipping-cases/',
+  '/project-cargo-shipping-china-to-singapore/',
+  '/open-top-container-oversized-cargo-shipping/'
 ];
 const widths=[320,390,768,1440];
 const googleTagId='AW-18604040787';
